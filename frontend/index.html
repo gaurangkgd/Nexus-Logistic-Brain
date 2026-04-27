@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Logistics Brain Control Tower</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #0f172a; color: #f8fafc; font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        function App() {
+            const [trips, setTrips] = useState([]);
+            const [selectedTrip, setSelectedTrip] = useState(null);
+            const [prediction, setPrediction] = useState(null);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                fetch('http://127.0.0.1:8000/trips')
+                    .then(res => res.json())
+                    .then(data => {
+                        // Calculate an initial impact score to sort
+                        const sortedData = data.sort((a, b) => {
+                            const impactA = a.actual_delay_hrs * a.sla_penalty_inr;
+                            const impactB = b.actual_delay_hrs * b.sla_penalty_inr;
+                            return impactB - impactA;
+                        });
+                        setTrips(sortedData);
+                        setLoading(false);
+                    })
+                    .catch(err => {
+                        console.error(err);
+                        setLoading(false);
+                    });
+            }, []);
+
+            const handleTripSelect = (trip) => {
+                setSelectedTrip(trip);
+                setPrediction(null);
+                
+                fetch('http://127.0.0.1:8000/predict', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(trip)
+                })
+                .then(res => res.json())
+                .then(data => {
+                    setPrediction(data);
+                });
+            };
+
+            const tripsAtRisk = trips.filter(t => t.actual_delay_hrs > 1).length;
+            const escalations = trips.filter(t => t.communication_workflow === 'Escalate to Human Control Tower').length;
+            const penaltyRisk = trips.reduce((acc, t) => acc + (t.actual_delay_hrs > 1 ? t.sla_penalty_inr : 0), 0);
+
+            return (
+                <div className="p-6 max-w-7xl mx-auto">
+                    <header className="mb-8 flex justify-between items-center border-b border-slate-700 pb-4">
+                        <div>
+                            <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-400 to-teal-400 bg-clip-text text-transparent">Varuna Network Intelligence Brain</h1>
+                            <p className="text-slate-400 mt-1">Operational Decision Engine (Hybrid Workflow)</p>
+                        </div>
+                    </header>
+
+                    {/* Metrics */}
+                    <div className="grid grid-cols-3 gap-6 mb-8">
+                        <div className="bg-slate-800 p-6 rounded-xl border border-slate-700 shadow-lg flex flex-col justify-center">
+                            <h3 className="text-slate-400 font-medium mb-1">Active Trips at Risk</h3>
+                            <p className="text-4xl font-bold text-red-400">{loading ? '-' : tripsAtRisk}</p>
+                        </div>
+                        <div className="bg-slate-800 p-6 rounded-xl border border-slate-700 shadow-lg flex flex-col justify-center">
+                            <h3 className="text-slate-400 font-medium mb-1">SLA Penalty Risk Exposure</h3>
+                            <p className="text-4xl font-bold text-yellow-400">₹{loading ? '-' : penaltyRisk.toLocaleString()}</p>
+                        </div>
+                        <div className="bg-slate-800 p-6 rounded-xl border border-slate-700 shadow-lg flex flex-col justify-center">
+                            <h3 className="text-slate-400 font-medium mb-1">Human Escalations Required</h3>
+                            <p className="text-4xl font-bold text-orange-400">{loading ? '-' : escalations}</p>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-6">
+                        {/* Inbox */}
+                        <div className="col-span-7 bg-slate-800 rounded-xl border border-slate-700 flex flex-col h-[600px]">
+                            <div className="p-4 border-b border-slate-700">
+                                <h2 className="text-xl font-semibold">Intelligence Inbox</h2>
+                                <p className="text-sm text-slate-400">Prioritized by Business Impact (Risk × SLA)</p>
+                            </div>
+                            <div className="flex-1 overflow-auto p-4 space-y-3 custom-scrollbar">
+                                {loading ? <p className="text-slate-400 text-center py-10">Loading active trips...</p> : 
+                                 trips.map(trip => (
+                                    <div 
+                                        key={trip.trip_id} 
+                                        onClick={() => handleTripSelect(trip)}
+                                        className={`p-4 rounded-lg cursor-pointer transition-all border ${selectedTrip && selectedTrip.trip_id === trip.trip_id ? 'border-blue-500 bg-slate-700' : 'border-slate-700 bg-slate-800/50 hover:bg-slate-700/50'}`}
+                                    >
+                                        <div className="flex justify-between items-start">
+                                            <div>
+                                                <div className="flex items-center space-x-2">
+                                                    <span className="font-bold text-lg">{trip.trip_id}</span>
+                                                    <span className={`text-xs px-2 py-1 rounded-full ${trip.customer_tier === 'Enterprise' ? 'bg-purple-900 text-purple-300' : 'bg-slate-700 text-slate-300'}`}>
+                                                        {trip.customer_tier}
+                                                    </span>
+                                                    <span className={`text-xs px-2 py-1 rounded-full ${trip.cargo_type === 'Perishable' ? 'bg-red-900 text-red-300' : 'bg-blue-900 text-blue-300'}`}>
+                                                        {trip.cargo_type}
+                                                    </span>
+                                                </div>
+                                                <div className="text-sm text-slate-400 mt-2">
+                                                    {trip.origin} → {trip.destination}
+                                                </div>
+                                            </div>
+                                            <div className="text-right">
+                                                <div className="text-sm text-slate-400">Penalty Risk</div>
+                                                <div className="font-bold text-yellow-500 text-lg">₹{trip.sla_penalty_inr.toLocaleString()}</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* Decision Detail */}
+                        <div className="col-span-5 bg-slate-800 rounded-xl border border-slate-700 flex flex-col h-[600px]">
+                            <div className="p-4 border-b border-slate-700">
+                                <h2 className="text-xl font-semibold">Decision Engine Analysis</h2>
+                            </div>
+                            <div className="p-6 flex-1 overflow-auto">
+                                {!selectedTrip ? (
+                                    <div className="h-full flex items-center justify-center text-slate-500 text-center">
+                                        Select a trip from the inbox to view AI decision logic and automated actions.
+                                    </div>
+                                ) : (
+                                    <div className="space-y-6">
+                                        <div>
+                                            <h3 className="text-xl font-bold mb-4">{selectedTrip.trip_id}</h3>
+                                            
+                                            {prediction ? (
+                                                <div className="space-y-6">
+                                                    {/* AI Prediction */}
+                                                    <div className="bg-slate-900 p-4 rounded-lg border border-slate-700">
+                                                        <div className="text-sm text-slate-400 mb-1">Predicted Delay</div>
+                                                        <div className="text-2xl font-bold text-red-400">{prediction.predicted_delay_hrs} Hours</div>
+                                                        <div className="text-sm text-slate-400 mt-2">Primary Cause: <span className="text-slate-200">{prediction.delay_cause}</span></div>
+                                                    </div>
+
+                                                    {/* Brain Decision */}
+                                                    <div className="bg-slate-900 p-4 rounded-lg border border-blue-900/50">
+                                                        <div className="text-sm text-slate-400 mb-2">Recommended Action Workflow</div>
+                                                        <div className={`text-lg font-bold p-3 rounded flex items-center space-x-2 ${
+                                                            prediction.communication_workflow.includes('Escalate') ? 'bg-orange-900/40 text-orange-400 border border-orange-800' :
+                                                            prediction.communication_workflow.includes('Customer') ? 'bg-blue-900/40 text-blue-400 border border-blue-800' :
+                                                            'bg-emerald-900/40 text-emerald-400 border border-emerald-800'
+                                                        }`}>
+                                                            <span>{prediction.communication_workflow}</span>
+                                                        </div>
+                                                        
+                                                        <div className="mt-4 border-t border-slate-800 pt-3">
+                                                            <div className="text-sm text-slate-400 mb-1">AI Reasoning:</div>
+                                                            <div className="text-sm text-slate-300 italic">"{prediction.explanation}"</div>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Notifications Panel */}
+                                                    <div className="space-y-2">
+                                                        <div className="text-sm text-slate-400 mb-2 mt-4">Simulated Outbound Communications</div>
+                                                        <div className="flex items-center space-x-3 bg-slate-800 p-3 rounded border border-slate-700">
+                                                            <div className="w-2 h-2 rounded-full bg-green-500"></div>
+                                                            <div className="text-sm">Driver App / SMS: <span className="text-slate-400">Delay logged, adjust ETA.</span></div>
+                                                        </div>
+                                                        
+                                                        {prediction.communication_workflow.includes('Customer') || prediction.communication_workflow.includes('Escalate') ? (
+                                                            <div className="flex items-center space-x-3 bg-slate-800 p-3 rounded border border-slate-700">
+                                                                <div className="w-2 h-2 rounded-full bg-blue-500"></div>
+                                                                <div className="text-sm">Customer WhatsApp: <span className="text-slate-400">Proactive apology, new ETA sent.</span></div>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="flex items-center space-x-3 bg-slate-800/50 p-3 rounded border border-slate-700 opacity-50">
+                                                                <div className="w-2 h-2 rounded-full bg-slate-600"></div>
+                                                                <div className="text-sm text-slate-500">Customer WhatsApp: Not Notified (Below threshold)</div>
+                                                            </div>
+                                                        )}
+
+                                                        {prediction.communication_workflow.includes('Escalate') ? (
+                                                            <div className="flex items-center space-x-3 bg-slate-800 p-3 rounded border border-slate-700">
+                                                                <div className="w-2 h-2 rounded-full bg-red-500"></div>
+                                                                <div className="text-sm">Control Tower Alert: <span className="text-slate-400">Human intervention requested.</span></div>
+                                                            </div>
+                                                        ) : null}
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="text-slate-400 animate-pulse flex h-full items-center justify-center py-20">
+                                                    Running Intelligence Models...
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
